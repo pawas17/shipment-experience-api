@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:tracking="http://www.mulesoft.org/schema/mule/ee/tracking" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/ee/tracking http://www.mulesoft.org/schema/mule/ee/tracking/current/mule-tracking-ee.xsd">
+    <http:listener-config name="shipment-experience-api-httpListenerConfig">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <apikit:config name="shipment-experience-api-config" api="shipment-experience-api.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <http:request-config name="HTTP_Request_ProcessAPI" doc:name="HTTP Request configuration" doc:id="aff43e75-1299-4a75-b681-a3abb8aa2978" basePath="/process/v1" >
+		<http:request-connection host="localhost" port="8082" />
+	</http:request-config>
+	<flow name="shipment-experience-api-main">
+        <http:listener config-ref="shipment-experience-api-httpListenerConfig" path="/api/*">
+            <reconnect count="3" />
+			<http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <set-variable value="#[attributes.headers.'x-correlation-id' default correlationId]" doc:name="correlationId_var" doc:id="d5686ae7-1565-4a9c-b560-5891af0e6449" variableName="correlationId_var"/>
+		<apikit:router config-ref="shipment-experience-api-config" />
+        <error-handler>
+            <on-error-propagate type="APIKIT:BAD_REQUEST">
+                <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "failed",
+  errorType: "BAD_REQUEST",
+  message: "Invalid request. Please check request payload, data types, mandatory fields, and allowed values.",
+  details: error.description default "Request does not match API specification",
+  correlationId: vars.correlationId_var default correlationId,
+  timestamp: (now() >> "Asia/Kolkata") as String {format: "yyyy-MM-dd HH:mm:ss"}
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus"><![CDATA[400]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+				<set-variable value="#[400]" doc:name="httpStatus" doc:id="dda88f1b-1b14-4d59-bba7-049aa650bcc6" variableName="httpStatus"/>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "failed",
+  errorType: "RESOURCE_NOT_FOUND",
+  message: "Requested API resource was not found. Please check the URL path.",
+  path: attributes.requestPath default null,
+  method: attributes.method default null,
+  correlationId: vars.correlationId_var default correlationId,
+  timestamp: (now() >> "Asia/Kolkata") as String {format: "yyyy-MM-dd HH:mm:ss"}
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus"><![CDATA[404]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+				<set-variable value="#[404]" doc:name="Set Variable" doc:id="8be56bd1-2420-4f3f-8023-adea47fed006" variableName="httpStatus"/>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED">
+                <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "failed",
+  errorType: "METHOD_NOT_ALLOWED",
+  message: "HTTP method is not allowed for this resource.",
+  method: attributes.method default null,
+  path: attributes.requestPath default null,
+  correlationId: vars.correlationId_var default correlationId,
+  timestamp: (now() >> "Asia/Kolkata") as String {format: "yyyy-MM-dd HH:mm:ss"}
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus"><![CDATA[405]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+				<set-variable value="#[405]" doc:name="httpStatus" doc:id="e2a36ab1-b3d7-4b5d-8715-d76b6e5a2571" variableName="httpStatus"/>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_ACCEPTABLE">
+                <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "failed",
+  errorType: "NOT_ACCEPTABLE",
+  message: "Requested response format is not acceptable. Please use Accept application/json.",
+  accept: attributes.headers.accept default null,
+  correlationId: vars.correlationId_var default correlationId,
+  timestamp: (now() >> "Asia/Kolkata") as String {format: "yyyy-MM-dd HH:mm:ss"}
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus"><![CDATA[406]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+				<set-variable value="#[406]" doc:name="httpStatus" doc:id="1173093b-e39a-4286-a6d5-0e883dc4d38a" variableName="httpStatus"/>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:UNSUPPORTED_MEDIA_TYPE">
+                <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "failed",
+  errorType: "UNSUPPORTED_MEDIA_TYPE",
+  message: "Unsupported media type. Please send request with Content-Type application/json.",
+  contentType: attributes.headers.'content-type' default null,
+  correlationId: vars.correlationId_var default correlationId,
+  timestamp: (now() >> "Asia/Kolkata") as String {format: "yyyy-MM-dd HH:mm:ss"}
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus"><![CDATA[415]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+				<set-variable value="#[415]" doc:name="httpStatus" doc:id="7553ab72-fbc1-442b-8a29-71d09c0a51a4" variableName="httpStatus"/>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_IMPLEMENTED">
+                <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "failed",
+  errorType: "NOT_IMPLEMENTED",
+  message: "Requested API operation is defined in the API specification but not implemented yet.",
+  correlationId: vars.correlationId_var default correlationId,
+  timestamp: (now() >> "Asia/Kolkata") as String {format: "yyyy-MM-dd HH:mm:ss"}
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus"><![CDATA[501]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+				<set-variable value="#[501]" doc:name="httpStatus" doc:id="f56f4a6d-9ea0-415a-bcdf-8b8d65e4f64d" variableName="httpStatus"/>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="shipment-experience-api-console">
+        <http:listener config-ref="shipment-experience-api-httpListenerConfig" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="shipment-experience-api-config" />
+        <error-handler>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Resource not found"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="get:\health:shipment-experience-api-config">
+        <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "UP",
+  apiName: "shipment-experience-api",
+  version: "v1"
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\shipments\(shipmentId)\status:shipment-experience-api-config">
+        <logger level="INFO" doc:name="Get request" doc:id="6c1903e2-387e-469c-b743-da187d725c09" message="Get request"/>
+		<set-variable value='#[message.attributes.headers."x-correlation-id" default correlationId]' doc:name="correlationId_var" doc:id="d93660eb-7677-47b7-9267-73d51fef79a0" variableName="correlationId_var"/>
+		<ee:transform doc:name="Transform Message" doc:id="4a0c92fa-1541-49d0-b677-c496ae1ef1b1">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  shipmentId: attributes.uriParams.shipmentId,
+  trackingNumber: "TRK987654321",
+  processingStatus: "COMPLETED",
+  salesforceStatus: "SUCCESS",
+  eventPublished: true,
+  correlationId: vars.correlationId_var
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-payload value="#[payload]" doc:name="Set Payload" doc:id="3dc44a5d-b5bc-4d7e-8733-edc19b8d245a" />
+    </flow>
+    <sub-flow name="shipment-experience-apiSub_Flow" doc:id="1c82f922-bb61-4d9b-b3c6-bcc8fc4bf4b2" >
+		<http:request method="GET" doc:name="call Process API status endpoint-this is in get request" doc:id="2dbfe399-f306-4ca9-97da-c072f99fd196" path="/shipments/{shipmentId}/status" target="statusResponse_var" config-ref="HTTP_Request_ProcessAPI">
+			<http:headers><![CDATA[#[{
+  "x-correlation-id": vars.correlationId_var
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[{
+  shipmentId: attributes.uriParams.shipmentId
+}]]]></http:uri-params>
+		</http:request>
+		<http:request method="POST" doc:name="RequestProcessAPI-this is in post request" doc:id="b1315476-47c1-4eaa-ace7-15161942281b" config-ref="HTTP_Request_ProcessAPI" path="/shipments" target="processApiResponse_var">
+			<reconnect />
+			<http:headers><![CDATA[#[{
+  "Content-Type": "application/json",
+  "x-correlation-id": vars.correlationId_var
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+	<flow name="post:\shipments:application\json:shipment-experience-api-config">
+        <logger level="INFO" doc:name="RequestReceive" doc:id="7b1ff590-0e8f-4e1b-b9bc-57f2cb48b823" message="RequestReceive"/>
+		<set-variable value='#[message.attributes.headers."x-correlation-id" default correlationId]' doc:name="correlationId_var" doc:id="cb329f7c-8bee-45be-9f0f-9c324ec87bab" variableName="correlationId_var"/>
+		<set-variable value="200" doc:name="httpStatus_var" doc:id="23f1703c-6298-4be5-98d3-43f84cc91e70" variableName="httpStatus_var"/>
+		<set-variable value="#[payload]" doc:name="originalPayload_var" doc:id="708cfe94-8179-43ca-b943-2ab5a2427bd2" variableName="originalPayload_var"/>
+		<ee:transform doc:name="Transform Message" doc:id="f35bf7e5-1fb0-479c-aad0-dd9b02146b14" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Transform Message" doc:id="24e227b1-cff4-441d-af41-0edd45232f7c">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+
+var processResponse = vars.processApiResponse_var.payload default {}
+---
+{
+  status: processResponse.status default "accepted",
+  message: processResponse.message default "Shipment request accepted for processing",
+  correlationId: vars.correlationId_var,
+  shipmentId: vars.originalPayload_var.shipmentId,
+  trackingNumber: vars.originalPayload_var.trackingNumber
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-payload value="#[payload]" doc:name="Set Payload" doc:id="017d933f-99fb-4c74-bef3-06852ed29ae7" />
+    </flow>
+</mule>
