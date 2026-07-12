@@ -1,0 +1,552 @@
+#%RAML 1.0
+title: Shipment Experience API
+version: v1
+baseUri: http://localhost:8081/api/{version}
+mediaType: application/json
+
+protocols:
+  - HTTP
+
+description: |
+  Shipment Experience API receives shipment creation requests from upstream
+  systems such as Order Management System or Partner Portal Backend.
+  It validates the incoming request using RAML type definitions and accepts
+  the shipment for asynchronous processing.
+
+documentation:
+  - title: Overview
+    content: |
+      This API is the client-facing Experience API in the shipment integration project.
+      The upstream application sends shipment details using HTTP POST.
+      The API validates the request and forwards it to the Process API.
+      Actual processing happens asynchronously using ActiveMQ queue.
+
+traits:
+  correlationHeader:
+    headers:
+      x-correlation-id:
+        type: string
+        required: false
+        minLength: 5
+        maxLength: 100
+        example: corr-1001
+        description: Correlation ID used for end-to-end tracking.
+
+  clientCredentials:
+    headers:
+      client_id:
+        type: string
+        required: false
+        example: test-client-id
+        description: Client ID used when Client ID Enforcement policy is applied in API Manager.
+
+      client_secret:
+        type: string
+        required: false
+        example: test-client-secret
+        description: Client secret used when Client ID Enforcement policy is applied in API Manager.
+
+types:
+
+  Address:
+    type: object
+    additionalProperties: false
+    properties:
+      locationCode:
+        type: string
+        required: true
+        minLength: 2
+        maxLength: 10
+        example: MUM
+
+      city:
+        type: string
+        required: true
+        minLength: 2
+        maxLength: 50
+        example: Mumbai
+
+      state:
+        type: string
+        required: true
+        minLength: 2
+        maxLength: 50
+        example: Maharashtra
+
+      country:
+        type: string
+        required: true
+        minLength: 2
+        maxLength: 50
+        example: India
+
+      pincode:
+        type: string
+        required: true
+        pattern: "^[0-9]{6}$"
+        example: "400001"
+
+  Customer:
+    type: object
+    additionalProperties: false
+    properties:
+      customerId:
+        type: string
+        required: true
+        minLength: 3
+        maxLength: 30
+        example: CUST101
+
+      name:
+        type: string
+        required: true
+        minLength: 2
+        maxLength: 100
+        example: Prashant Gharat
+
+      email:
+        type: string
+        required: true
+        pattern: "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$"
+        example: prashant@example.com
+
+      phone:
+        type: string
+        required: true
+        pattern: "^[0-9]{10}$"
+        example: "9876543210"
+
+  Package:
+    type: object
+    additionalProperties: false
+    properties:
+      packageId:
+        type: string
+        required: true
+        minLength: 3
+        maxLength: 30
+        example: PKG001
+
+      packageType:
+        type: string
+        required: true
+        enum:
+          - BOX
+          - DOCUMENT
+          - ENVELOPE
+        example: BOX
+
+      weight:
+        type: number
+        required: true
+        minimum: 0.1
+        maximum: 1000
+        example: 10.5
+
+      weightUnit:
+        type: string
+        required: true
+        enum:
+          - KG
+          - LB
+        example: KG
+
+      status:
+        type: string
+        required: true
+        enum:
+          - PICKED_UP
+          - IN_TRANSIT
+          - OUT_FOR_DELIVERY
+          - DELIVERED
+          - FAILED_DELIVERY
+          - CANCELLED
+          - DAMAGED
+        example: PICKED_UP
+
+  ShipmentRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      shipmentId:
+        type: string
+        required: true
+        minLength: 3
+        maxLength: 30
+        example: SHP1001
+
+      orderId:
+        type: string
+        required: true
+        minLength: 3
+        maxLength: 30
+        example: ORD5001
+
+      trackingNumber:
+        type: string
+        required: true
+        minLength: 5
+        maxLength: 50
+        example: TRK987654321
+
+      shipmentDate:
+        type: date-only
+        required: true
+        example: 2026-06-26
+
+      serviceType:
+        type: string
+        required: true
+        enum:
+          - EXPRESS
+          - STANDARD
+          - ECONOMY
+        example: EXPRESS
+
+      status:
+        type: string
+        required: true
+        enum:
+          - PICKED_UP
+          - IN_TRANSIT
+          - OUT_FOR_DELIVERY
+          - DELIVERED
+          - FAILED_DELIVERY
+          - CANCELLED
+        example: PICKED_UP
+
+      customer:
+        type: Customer
+        required: true
+
+      origin:
+        type: Address
+        required: true
+
+      destination:
+        type: Address
+        required: true
+
+      packages:
+        type: Package[]
+        required: true
+        minItems: 1
+        maxItems: 50
+
+  AcceptedResponse:
+    type: object
+    additionalProperties: false
+    properties:
+      status:
+        type: string
+        required: true
+        example: accepted
+
+      message:
+        type: string
+        required: true
+        example: Shipment request accepted for processing
+
+      correlationId:
+        type: string
+        required: true
+        example: corr-1001
+
+      shipmentId:
+        type: string
+        required: true
+        example: SHP1001
+
+      trackingNumber:
+        type: string
+        required: true
+        example: TRK987654321
+
+  ShipmentStatusResponse:
+    type: object
+    additionalProperties: false
+    properties:
+      shipmentId:
+        type: string
+        required: true
+        example: SHP1001
+
+      trackingNumber:
+        type: string
+        required: true
+        example: TRK987654321
+
+      processingStatus:
+        type: string
+        required: true
+        enum:
+          - ACCEPTED
+          - IN_PROGRESS
+          - COMPLETED
+          - FAILED
+          - DUPLICATE
+        example: COMPLETED
+
+      salesforceStatus:
+        type: string
+        required: false
+        enum:
+          - SUCCESS
+          - FAILED
+          - NOT_STARTED
+        example: SUCCESS
+
+      eventPublished:
+        type: boolean
+        required: false
+        example: true
+
+      failureReason:
+        type: string
+        required: false
+        example: Salesforce connectivity error
+
+      lastUpdatedTime:
+        type: datetime
+        required: false
+        example: 2026-06-26T10:30:00Z
+
+  ErrorResponse:
+    type: object
+    additionalProperties: false
+    properties:
+      status:
+        type: string
+        required: true
+        example: failed
+
+      errorType:
+        type: string
+        required: true
+        example: VALIDATION_ERROR
+
+      message:
+        type: string
+        required: true
+        example: Invalid shipment request
+
+      correlationId:
+        type: string
+        required: false
+        example: corr-1001
+
+      timestamp:
+        type: datetime
+        required: true
+        example: 2026-06-26T10:30:00Z
+
+/shipments:
+  post:
+    displayName: Create Shipment
+    description: |
+      Receives shipment request from upstream application.
+      APIkit validates the incoming payload against ShipmentRequest RAML type.
+      After validation, this API sends the request to Process API for asynchronous processing.
+
+    is:
+      - correlationHeader
+      - clientCredentials
+
+    body:
+      application/json:
+        type: ShipmentRequest
+        example:
+          {
+            "shipmentId": "SHP1001",
+            "orderId": "ORD5001",
+            "trackingNumber": "TRK987654321",
+            "shipmentDate": "2026-06-26",
+            "serviceType": "EXPRESS",
+            "status": "PICKED_UP",
+            "customer": {
+              "customerId": "CUST101",
+              "name": "Prashant Gharat",
+              "email": "prashant@example.com",
+              "phone": "9876543210"
+            },
+            "origin": {
+              "locationCode": "MUM",
+              "city": "Mumbai",
+              "state": "Maharashtra",
+              "country": "India",
+              "pincode": "400001"
+            },
+            "destination": {
+              "locationCode": "PUN",
+              "city": "Pune",
+              "state": "Maharashtra",
+              "country": "India",
+              "pincode": "411001"
+            },
+            "packages": [
+              {
+                "packageId": "PKG001",
+                "packageType": "BOX",
+                "weight": 10.5,
+                "weightUnit": "KG",
+                "status": "PICKED_UP"
+              },
+              {
+                "packageId": "PKG002",
+                "packageType": "DOCUMENT",
+                "weight": 2.0,
+                "weightUnit": "KG",
+                "status": "PICKED_UP"
+              }
+            ]
+          }
+
+    responses:
+      202:
+        description: Shipment request accepted for asynchronous processing.
+        body:
+          application/json:
+            type: AcceptedResponse
+            example:
+              {
+                "status": "accepted",
+                "message": "Shipment request accepted for processing",
+                "correlationId": "corr-1001",
+                "shipmentId": "SHP1001",
+                "trackingNumber": "TRK987654321"
+              }
+
+      400:
+        description: Bad request due to invalid payload or validation failure.
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              {
+                "status": "failed",
+                "errorType": "VALIDATION_ERROR",
+                "message": "Invalid shipment request. Please check required fields, data types, and allowed values.",
+                "correlationId": "corr-1001",
+                "timestamp": "2026-06-26T10:30:00Z"
+              }
+
+      401:
+        description: Unauthorized request.
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              {
+                "status": "failed",
+                "errorType": "UNAUTHORIZED",
+                "message": "Invalid or missing client credentials.",
+                "correlationId": "corr-1001",
+                "timestamp": "2026-06-26T10:30:00Z"
+              }
+
+      415:
+        description: Unsupported media type.
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              {
+                "status": "failed",
+                "errorType": "UNSUPPORTED_MEDIA_TYPE",
+                "message": "Only application/json content type is supported.",
+                "correlationId": "corr-1001",
+                "timestamp": "2026-06-26T10:30:00Z"
+              }
+
+      500:
+        description: Internal server error.
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              {
+                "status": "failed",
+                "errorType": "INTERNAL_SERVER_ERROR",
+                "message": "Unexpected error occurred while accepting shipment request.",
+                "correlationId": "corr-1001",
+                "timestamp": "2026-06-26T10:30:00Z"
+              }
+
+/shipments/{shipmentId}/status:
+  uriParameters:
+    shipmentId:
+      type: string
+      required: true
+      minLength: 3
+      maxLength: 30
+      example: SHP1001
+
+  get:
+    displayName: Get Shipment Processing Status
+    description: |
+      Returns asynchronous processing status for a shipment.
+      Upstream system can call this endpoint later using shipmentId.
+
+    is:
+      - correlationHeader
+      - clientCredentials
+
+    responses:
+      200:
+        description: Shipment processing status found.
+        body:
+          application/json:
+            type: ShipmentStatusResponse
+            example:
+              {
+                "shipmentId": "SHP1001",
+                "trackingNumber": "TRK987654321",
+                "processingStatus": "COMPLETED",
+                "salesforceStatus": "SUCCESS",
+                "eventPublished": true,
+                "lastUpdatedTime": "2026-06-26T10:30:00Z"
+              }
+
+      404:
+        description: Shipment status not found.
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              {
+                "status": "failed",
+                "errorType": "SHIPMENT_NOT_FOUND",
+                "message": "No shipment status found for given shipment id.",
+                "correlationId": "corr-1001",
+                "timestamp": "2026-06-26T10:30:00Z"
+              }
+
+      500:
+        description: Internal server error.
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              {
+                "status": "failed",
+                "errorType": "INTERNAL_SERVER_ERROR",
+                "message": "Unexpected error occurred while fetching shipment status.",
+                "correlationId": "corr-1001",
+                "timestamp": "2026-06-26T10:30:00Z"
+              }
+
+/health:
+  get:
+    displayName: Health Check
+    description: Returns API health status.
+
+    responses:
+      200:
+        body:
+          application/json:
+            example:
+              {
+                "status": "UP",
+                "apiName": "shipment-experience-api",
+                "version": "v1"
+              }
